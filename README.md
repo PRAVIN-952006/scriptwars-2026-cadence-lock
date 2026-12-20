@@ -1,6 +1,7 @@
 # CadenceLock (Lite) — Keystroke Rhythm Authenticator
 
 **Script Wars 2026 · Task #01**  
+**Live Demo:** https://pravin-952006.github.io/scriptwars-2026-cadence-lock/  
 Pure Vanilla HTML5, CSS3, and ES6+ JavaScript — zero frameworks, zero external libraries.
 
 ## Features Implemented
@@ -8,7 +9,7 @@ Pure Vanilla HTML5, CSS3, and ES6+ JavaScript — zero frameworks, zero external
 - **Vault Entry Splash & Masked Passphrase Inputs:** Full-screen biometric lock gate featuring a sculpted padlock-waveform SVG emblem with a traditional vertical-lift and 3D swivel unlock animation (click anywhere or press `Enter`/`Space`/`Escape` to open the lock and enter), `type="password"` dot-masked inputs (`••••`) with `Show`/`Hide` toggles, and dynamic locked/unlocked vault icons.
 - **Enrollment Mode (3 Reps + `localStorage`):** Locks a custom passphrase, records 3 consecutive repetitions using `performance.now()`, averages inter-key flight times (`averageIntervals()`), and persists the profile under `cadencelock_profile_v1`.
 - **Unlock / Verification Mode:** Compares live typing intervals against the stored profile and grants/denies access dynamically based on the tolerance slider (`±10%` to `±60%`).
-- **Live Visual Cadence Bar:** Renders expected vs. actual beat bars for every character transition (`Beat 01` while masked, or `c[i] → c[i+1]` when revealed via the active typing input's `Show`/`Hide` toggle) in real time as you type, color-coded by match vs. drift.
+- **Live Visual Cadence Bar:** Renders expected vs. actual beat bars dynamically as you type (`Beat 01` while masked — and during Unlock, beats appear only as you type so neither stored characters nor passphrase length can ever leak upfront; optional `c[i] → c[i+1]` preview during Enrollment when `Show` is toggled), color-coded by match vs. drift.
 - **Strict Input Hygiene:** Blocks `paste`, `drop`, `beforeinput` (`insertFromPaste`/`insertFromDrop`), and `Ctrl/Cmd+V`; filters non-printable modifier keys via `!isPrintableKey(event)` before ignoring held-down printable key repeats (`event.repeat`); handles single/held `Backspace`/`Delete` and `Option/Cmd+Backspace` cleanly via `syncTimestampsToInput()`.
 - **Optional Bonus — Normalized Rhythm Mode vs. Strict Millisecond Mode:** Toggle between absolute millisecond matching and mean-normalized relative rhythm matching (`normalizeIntervals()`).
 - **Optional Bonus — Attempt History Log:** Persists and displays the last 5 unlock attempts with mode, tolerance, similarity score, and `UNLOCKED`/`DENIED` status.
@@ -31,6 +32,15 @@ Main bugs & challenges I ran into while testing...
 - I was getting the `"Timing buffer out of sync"` error very frequently when holding Backspace or deleting words... fixed it by handling Backspace/Delete before the `event.repeat` check and keeping the timestamp array synced on input and submit.
 - When I tested changing to a brand new passphrase (like `"hello"`), everything was showing `0ms` and failing at unlock... found out it was because Lock Phrase was assigning a brand new empty array (`= []`) instead of clearing the same array (`.length = 0`), so the keydown listener was still pushing into the old array. Fixed that and tested both default and custom phrases end to end.
 - Caught and fixed smaller edge cases too like re-enrolling after 3 reps, clearing stale verdict state on Reset Vault, and keeping the HTML/accessibility clean with zero console errors.
+
+## Security Refinements Made
+
+After everything was working, I went back and tested the Unlock screen like an attacker would... and noticed a few subtle ways the UI was still leaking details about the saved passphrase, so I tightened all of them up:
+
+- **Removed passphrase length leaks everywhere on Unlock:** At first the top pill was showing `Vault Active · 4 beats`, the card badge had `Vault: ••••• (5 chars)`, and the counter showed `0 / 5 chars`... exposing the exact length of a password makes it way easier to guess, so I stripped all length counts out and kept it strictly `Vault Active`, `Vault: Protected`, and `0 chars · 0 timestamps synced`.
+- **Made the Live Visual Cadence Bar completely dynamic & blind until passphrase match:** Even after removing the character counts, I realized the Cadence Bar on the right was still pre-rendering `Beat 01` to `Beat 04` upfront... and since `beats + 1 = password length`, anyone could still figure out the exact length before typing a single key! So I changed `renderCadenceBars()` to render zero rows upfront in Unlock mode and, while typing or after a wrong passphrase, only show your own live actual timing beats (hiding expected bars, expected ms, and `Avg Expected Gap` completely until the submitted passphrase actually matches — so neither length nor saved rhythm can leak).
+- **Locked down `Show` & wiped setup input after enrollment:** Clicking `Show` in Unlock mode only reveals what the user is currently typing in that box — it never reveals the stored passphrase or any letter-pair labels in the Cadence Bar. Right after rep 3 saves the profile, I also wipe the setup input so switching back to Enroll and clicking `Show` can't expose the saved phrase.
+- **No hardcoded default passphrase, Enroll-first flow & full Reset Vault:** Instead of pre-filling a default passphrase (`script wars 2026`) or auto-loading the saved phrase back into the setup box, I made the setup input empty and dynamic by default, made the app always enter on **1. Enroll Vault** cleanly, and ensured **Reset Vault** wipes the profile, setup input, status banner, and Security Audit Log back to a clean slate.
 
 ## README Questions
 
@@ -63,7 +73,7 @@ const beatSimilarity = Math.max(0, 1 - relErr);
   - `beatSimilarity = Math.max(0, 1 - 0.50) = 0.50`
   - Converted to percentage, my code gives an exact score of **`50.0%`**.
 - **What changes when I drag the tolerance slider (`toleranceSlider`):**
-  - Dragging the slider updates `state.tolerancePct` (`10%` to `60%`, default `30%`) and calls `updateToleranceUI()` (line 629), which immediately re-scores the last attempt live without retyping.
+  - Dragging the slider updates `state.tolerancePct` (`10%` to `60%`, default `30%`) and calls `updateToleranceUI()` (line 648), which immediately re-scores the last attempt live without retyping.
   - Inside `scoreCadence()`, the pass threshold is `passThreshold = 100 - tolerancePct` and the per-beat green/red cutoff is `maxBeatRelErr = tolerancePct / 100`.
   - At the default **`±30%` tolerance**, `passThreshold` is `70%` and `50.0% < 70%` → **`ACCESS DENIED — RHYTHM MISMATCH`** (and that beat bar turns red/drift because `0.50 > 0.30`).
   - If I drag the slider to **`±50%` or higher**, `passThreshold` drops to **`50%` or lower** and `maxBeatRelErr >= 0.50`... so the beat bar immediately flips green and the verdict updates live to **`VAULT UNLOCKED — RHYTHM VERIFIED`**.

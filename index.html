@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CadenceLock (Lite) — Biometric Keystroke Vault</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="vault-splash" id="vaultSplash" role="dialog" aria-modal="true" aria-labelledby="splashTitle">
@@ -41,7 +41,7 @@
         </span>
       </div>
       <span class="splash-status" id="splashStatus">VAULT LOCKED</span>
-      <h2 class="splash-title" id="splashTitle">CadenceLock <span class="lite-tag">VAULT · LITE</span></h2>
+      <p class="splash-title" id="splashTitle">CadenceLock <span class="lite-tag">VAULT · LITE</span></p>
       <p class="splash-sub">Biometric Keystroke Rhythm Authenticator</p>
       <button class="btn btn-primary splash-btn" id="enterVaultBtn" type="button">Unlock &amp; Enter Vault</button>
       <p class="splash-hint">Click anywhere or press <kbd>Enter</kbd> to open lock</p>
@@ -116,11 +116,11 @@
                   id="phraseSetupInput"
                   type="password"
                   class="text-input mono-input"
-                  value="script wars 2026"
+                  value=""
                   placeholder="e.g., script wars 2026"
                   spellcheck="false"
                   autocapitalize="off"
-                />
+                >
                 <button class="eye-btn" id="toggleSetupVisBtn" type="button" aria-label="Show passphrase" aria-pressed="false">Show</button>
               </div>
               <button class="btn btn-outline btn-sm" id="lockPhraseBtn" type="button">Lock Phrase</button>
@@ -143,11 +143,11 @@
                 placeholder="Type your passphrase naturally and press Enter…"
                 spellcheck="false"
                 autocapitalize="off"
-              />
+              >
               <button class="eye-btn" id="toggleEnrollVisBtn" type="button" aria-label="Show enrollment typing" aria-pressed="false">Show</button>
             </div>
             <div class="input-meta">
-              <span id="enrollCharCount">0 / 16 chars · 0 timestamps synced</span>
+              <span id="enrollCharCount">0 chars · 0 timestamps synced</span>
               <button class="link-btn" id="clearEnrollBtn" type="button">Clear input</button>
             </div>
           </div>
@@ -177,7 +177,7 @@
                 Tolerance Window: <strong id="toleranceValue">±30%</strong>
                 <span class="muted">(Pass threshold: <strong id="thresholdValue">70%</strong>)</span>
               </label>
-              <input id="toleranceSlider" type="range" min="10" max="60" step="1" value="30" />
+              <input id="toleranceSlider" type="range" min="10" max="60" step="1" value="30">
             </div>
 
             <div class="mode-toggle-row">
@@ -203,7 +203,7 @@
                 placeholder="Type passphrase at your enrolled cadence and press Enter…"
                 spellcheck="false"
                 autocapitalize="off"
-              />
+              >
               <button class="eye-btn" id="toggleVerifyVisBtn" type="button" aria-label="Show verification typing" aria-pressed="false">Show</button>
             </div>
             <div class="input-meta">
@@ -250,7 +250,7 @@
           </div>
         </div>
         <p class="hint" id="cadenceSubtitle">
-          Real-time inter-key flight comparison for every character beat. Toggle Show to reveal character labels.
+          Real-time inter-key flight comparison for every beat. Stored passphrase characters stay masked during unlock.
         </p>
 
         <div class="cadence-bars" id="cadenceBars" aria-live="off">

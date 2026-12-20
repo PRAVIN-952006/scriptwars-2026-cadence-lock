@@ -76,7 +76,7 @@
     mode: 'enroll',
     scoringMode: 'strict',
     tolerancePct: 30,
-    targetPhrase: 'script wars 2026',
+    targetPhrase: '',
     phraseLocked: false,
     enrollReps: [],
     enrollTimestamps: [],
@@ -326,8 +326,6 @@
           parsed.meanIntervals.length === parsed.passphrase.length - 1
         ) {
           state.profile = parsed;
-          state.targetPhrase = parsed.passphrase;
-          el.phraseSetupInput.value = parsed.passphrase;
         }
       }
       const rawHistory = localStorage.getItem(STORAGE_HISTORY_KEY);
@@ -397,7 +395,7 @@
       if (!isEnroll && state.profile) {
         el.verifyInput.focus();
       } else if (isEnroll) {
-        el.enrollInput.focus();
+        (state.targetPhrase ? el.enrollInput : el.phraseSetupInput).focus();
       }
     }
     renderCadenceBars();
@@ -409,12 +407,10 @@
 
   function renderProfileHeader() {
     if (state.profile) {
-      el.profileStatusChip.textContent = `Vault Active · ${state.profile.meanIntervals.length} beats`;
+      el.profileStatusChip.textContent = 'Vault Active';
       el.profileStatusChip.classList.add('enrolled');
       el.resetProfileBtn.hidden = false;
-      el.verifyTargetBadge.textContent = state.revealChars
-        ? `Target: "${state.profile.passphrase}"`
-        : `Vault: ${'•'.repeat(Math.min(10, state.profile.passphrase.length))} (${state.profile.passphrase.length} chars)`;
+      el.verifyTargetBadge.textContent = 'Vault: Protected';
     } else {
       el.profileStatusChip.textContent = 'Vault Unenrolled';
       el.profileStatusChip.classList.remove('enrolled');
@@ -448,28 +444,24 @@
 
     el.phraseSetupInput.disabled = state.phraseLocked;
     el.lockPhraseBtn.textContent = state.phraseLocked ? 'Change Phrase' : 'Lock Phrase';
+    const targetPart = state.targetPhrase.length ? ` / ${state.targetPhrase.length}` : '';
     el.enrollCharCount.textContent =
-      `${el.enrollInput.value.length} / ${state.targetPhrase.length} chars · ${state.enrollTimestamps.length} timestamps synced`;
+      `${el.enrollInput.value.length}${targetPart} chars · ${state.enrollTimestamps.length} timestamps synced`;
   }
 
   function renderVerifyMeta() {
-    const targetLen = state.profile ? state.profile.passphrase.length : 0;
     el.verifyCharCount.textContent =
-      `${el.verifyInput.value.length}${targetLen ? ` / ${targetLen}` : ''} chars · ${state.verifyTimestamps.length} timestamps synced`;
+      `${el.verifyInput.value.length} chars · ${state.verifyTimestamps.length} timestamps synced`;
   }
 
-  function renderCadenceBars(liveActualIntervals = null) {
-    const useEnrollDraft = state.mode === 'enroll' && state.enrollReps.length > 0;
-    const phrase = useEnrollDraft
-      ? state.targetPhrase
-      : state.profile
-        ? state.profile.passphrase
-        : state.targetPhrase;
-    const expected = useEnrollDraft
-      ? averageIntervals(state.enrollReps)
-      : state.profile
-        ? state.profile.meanIntervals
-        : [];
+  function renderCadenceBars(liveActualIntervals = null, revealExpected = null) {
+    const isVerify = state.mode === 'verify';
+    const phrase = isVerify
+      ? (state.profile ? state.profile.passphrase : '')
+      : state.targetPhrase;
+    const expected = isVerify
+      ? (state.profile ? state.profile.meanIntervals : [])
+      : (state.enrollReps.length > 0 ? averageIntervals(state.enrollReps) : []);
 
     if (!expected.length) {
       el.cadenceBars.innerHTML =
@@ -482,23 +474,43 @@
 
     const actual = liveActualIntervals !== null
       ? liveActualIntervals
-      : state.mode === 'verify' && state.verifyTimestamps.length > 1
+      : isVerify && state.verifyTimestamps.length > 1
         ? getIntervals(state.verifyTimestamps)
-        : state.lastAttempt
+        : isVerify && state.lastAttempt
           ? state.lastAttempt.actualIntervals
           : [];
 
-    const evalResult = actual.length
+    // In Unlock mode, render beats dynamically as the user types so beat count never leaks passphrase length
+    if (isVerify && actual.length === 0) {
+      el.cadenceBars.innerHTML =
+        '<div class="empty-cadence">Start typing your passphrase — live cadence beats appear dynamically as you type.</div>';
+      el.metricAvgExpected.textContent = '—';
+      el.metricAvgActual.textContent = '—';
+      el.metricMode.textContent = state.scoringMode === 'strict' ? 'Strict ms' : 'Normalized';
+      return;
+    }
+
+    // Never reveal stored expected timings or passphrase end-boundary while typing or after a wrong passphrase
+    const isLiveTyping = isVerify && state.verifyTimestamps.length > 1;
+    const showExpected = !isVerify
+      || (revealExpected !== null
+        ? Boolean(revealExpected)
+        : (!isLiveTyping && Boolean(state.lastAttempt && state.lastAttempt.textMatches)));
+
+    const visibleCount = isVerify ? actual.length : expected.length;
+    const evalResult = showExpected && actual.length
       ? scoreCadence(expected, actual, state.scoringMode, state.tolerancePct)
       : null;
 
-    const maxMs = Math.max(120, ...expected, ...(actual.length ? actual : [0]));
+    const visibleExpected = showExpected ? expected.slice(0, Math.min(expected.length, visibleCount)) : [];
+    const maxMs = Math.max(120, ...(visibleExpected.length ? visibleExpected : [0]), ...(actual.length ? actual : [0]));
     const frag = document.createDocumentFragment();
 
-    for (let i = 0; i < expected.length; i += 1) {
-      const expMs = expected[i];
+    for (let i = 0; i < visibleCount; i += 1) {
+      const hasExpected = showExpected && i < expected.length;
+      const expMs = hasExpected ? expected[i] : null;
       const actMs = i < actual.length ? actual[i] : null;
-      const beat = evalResult && evalResult.beats[i] ? evalResult.beats[i] : null;
+      const beat = hasExpected && evalResult && evalResult.beats[i] ? evalResult.beats[i] : null;
 
       const row = document.createElement('div');
       row.className = 'beat-row';
@@ -506,7 +518,8 @@
       const pair = document.createElement('span');
       pair.className = 'beat-pair';
       const beatNum = String(i + 1).padStart(2, '0');
-      pair.textContent = state.revealChars
+      const showLetters = !isVerify && state.revealChars;
+      pair.textContent = showLetters
         ? `${beatNum} · ${formatChar(phrase[i] || '?')}→${formatChar(phrase[i + 1] || '?')}`
         : `Beat ${beatNum}`;
 
@@ -517,13 +530,13 @@
       expTrack.className = 'track';
       const expFill = document.createElement('div');
       expFill.className = 'bar-fill bar-expected';
-      expFill.style.width = `${Math.min(100, (expMs / maxMs) * 100).toFixed(1)}%`;
+      expFill.style.width = expMs !== null ? `${Math.min(100, (expMs / maxMs) * 100).toFixed(1)}%` : '0%';
       expTrack.appendChild(expFill);
 
       const actTrack = document.createElement('div');
       actTrack.className = 'track';
       const actFill = document.createElement('div');
-      const statusClass = beat ? (beat.withinTolerance ? 'match' : 'drift') : 'pending';
+      const statusClass = !showExpected ? 'pending' : !hasExpected ? 'drift' : beat ? (beat.withinTolerance ? 'match' : 'drift') : 'pending';
       actFill.className = `bar-fill bar-actual ${statusClass}`;
       actFill.style.width = actMs !== null ? `${Math.min(100, (actMs / maxMs) * 100).toFixed(1)}%` : '0%';
       actTrack.appendChild(actFill);
@@ -533,9 +546,13 @@
 
       const msLabel = document.createElement('span');
       msLabel.className = 'beat-ms';
-      msLabel.textContent = actMs !== null
-        ? `${Math.round(expMs)} / ${Math.round(actMs)}ms`
-        : `${Math.round(expMs)}ms`;
+      if (expMs !== null && actMs !== null) {
+        msLabel.textContent = `${Math.round(expMs)} / ${Math.round(actMs)}ms`;
+      } else if (expMs !== null) {
+        msLabel.textContent = `${Math.round(expMs)}ms`;
+      } else {
+        msLabel.textContent = `${Math.round(actMs)}ms`;
+      }
 
       row.appendChild(pair);
       row.appendChild(tracks);
@@ -546,8 +563,10 @@
     el.cadenceBars.innerHTML = '';
     el.cadenceBars.appendChild(frag);
 
-    const avgExp = Math.round(expected.reduce((a, b) => a + b, 0) / expected.length);
-    el.metricAvgExpected.textContent = `${avgExp} ms`;
+    const avgExp = visibleExpected.length
+      ? Math.round(visibleExpected.reduce((a, b) => a + b, 0) / visibleExpected.length)
+      : null;
+    el.metricAvgExpected.textContent = avgExp !== null ? `${avgExp} ms` : '—';
     el.metricAvgActual.textContent = actual.length
       ? `${Math.round(actual.reduce((a, b) => a + b, 0) / actual.length)} ms`
       : '—';
@@ -637,7 +656,7 @@
         state.tolerancePct
       );
       renderVerdict(result, state.lastAttempt.textMatches);
-      renderCadenceBars(state.lastAttempt.actualIntervals);
+      renderCadenceBars(state.lastAttempt.actualIntervals, state.lastAttempt.textMatches);
     } else {
       renderCadenceBars();
     }
@@ -660,8 +679,10 @@
     const focusActiveInput = () => {
       if (state.mode === 'verify' && state.profile) {
         el.verifyInput.focus();
-      } else {
+      } else if (state.targetPhrase) {
         el.enrollInput.focus();
+      } else {
+        el.phraseSetupInput.focus();
       }
     };
     if (immediate) {
@@ -729,7 +750,7 @@
   };
   bindVisibilityToggle(el.phraseSetupInput, el.toggleSetupVisBtn);
   bindVisibilityToggle(el.enrollInput, el.toggleEnrollVisBtn, syncRevealState);
-  bindVisibilityToggle(el.verifyInput, el.toggleVerifyVisBtn, syncRevealState);
+  bindVisibilityToggle(el.verifyInput, el.toggleVerifyVisBtn);
 
   el.phraseSetupInput.addEventListener('input', () => {
     if (!state.phraseLocked) {
@@ -753,6 +774,7 @@
         el.enrollFeedback.textContent = 'Passphrase must be at least 4 characters long.';
         return;
       }
+      el.phraseSetupInput.value = candidate;
       state.targetPhrase = candidate;
       state.phraseLocked = true;
       state.enrollReps = [];
@@ -792,6 +814,7 @@
     }
 
     if (!state.phraseLocked) {
+      el.phraseSetupInput.value = candidate;
       state.targetPhrase = candidate;
       state.phraseLocked = true;
     }
@@ -827,6 +850,8 @@
       meanIntervals,
       createdAt: new Date().toISOString(),
     });
+    state.targetPhrase = '';
+    el.phraseSetupInput.value = '';
     state.enrollReps = [];
     state.phraseLocked = false;
     state.lastAttempt = null;
@@ -870,7 +895,7 @@
 
     state.lastAttempt = { actualIntervals, textMatches };
     renderVerdict(result, textMatches);
-    renderCadenceBars(actualIntervals);
+    renderCadenceBars(actualIntervals, textMatches);
 
     state.history.unshift({
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
@@ -947,16 +972,23 @@
     state.verifyTimestamps.length = 0;
     state.lastAttempt = null;
     state.phraseLocked = false;
+    state.targetPhrase = '';
+    el.phraseSetupInput.value = '';
     el.enrollInput.value = '';
     el.verifyInput.value = '';
+    state.history = [];
+    el.enrollFeedback.className = 'verdict-box neutral';
+    el.enrollFeedback.textContent = 'Ready — type your secret passphrase 3 times to build your rhythm signature.';
     try {
       localStorage.removeItem(STORAGE_PROFILE_KEY);
+      localStorage.removeItem(STORAGE_HISTORY_KEY);
     } catch {
       // Ignore
     }
     renderProfileHeader();
     renderEnrollProgress();
     renderVerifyMeta();
+    renderHistory();
     renderVerdict(null, false);
     renderCadenceBars([]);
     setMode('enroll');
@@ -980,9 +1012,9 @@
   attachStrictInputGuards(el.verifyInput, state.verifyTimestamps, () => {
     renderVerifyMeta();
     if (state.profile && state.verifyTimestamps.length > 1) {
-      renderCadenceBars(getIntervals(state.verifyTimestamps));
+      renderCadenceBars(getIntervals(state.verifyTimestamps), false);
     } else if (state.profile) {
-      renderCadenceBars([]);
+      renderCadenceBars([], false);
     }
   });
 
@@ -1003,6 +1035,7 @@
   if (isDemoVerify) {
     const demoExpected = [118, 94, 132, 108, 125, 162, 140, 105, 114, 128, 155, 138, 110, 102, 119];
     const demoActual = [122, 91, 139, 104, 130, 158, 144, 112, 109, 135, 149, 142, 107, 99, 124];
+    const demoScore = scoreCadence(demoExpected, demoActual, 'strict', 30).score;
     state.profile = {
       passphrase: 'script wars 2026',
       meanIntervals: demoExpected,
@@ -1010,7 +1043,7 @@
     };
     state.lastAttempt = { actualIntervals: demoActual, textMatches: true };
     state.history = [
-      { time: '09:14:22', mode: 'Strict ms', tolerancePct: 30, score: 96.2, unlocked: true },
+      { time: '09:14:22', mode: 'Strict ms', tolerancePct: 30, score: demoScore, unlocked: true },
       { time: '09:13:58', mode: 'Strict ms', tolerancePct: 30, score: 42.8, unlocked: false },
       { time: '09:13:11', mode: 'Normalized', tolerancePct: 30, score: 94.5, unlocked: true },
     ];
@@ -1020,7 +1053,7 @@
   renderVerifyMeta();
   renderHistory();
   updateToleranceUI();
-  if (state.profile) {
+  if (isDemoVerify) {
     setMode('verify', false);
   }
   if (!el.vaultSplash.hidden) {
