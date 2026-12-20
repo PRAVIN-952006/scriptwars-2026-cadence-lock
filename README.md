@@ -4,17 +4,9 @@
 **Live Demo:** https://pravin-952006.github.io/scriptwars-2026-cadence-lock/  
 Pure Vanilla HTML5, CSS3, and ES6+ JavaScript — zero frameworks, zero external libraries.
 
-## Features Implemented
+## Screenshots & Demo Video
 
-- **Vault Entry Splash & Masked Passphrase Inputs:** Full-screen biometric lock gate featuring a sculpted padlock-waveform SVG emblem with a traditional vertical-lift and 3D swivel unlock animation (click anywhere or press `Enter`/`Space`/`Escape` to open the lock and enter), `type="password"` dot-masked inputs (`••••`) with `Show`/`Hide` toggles, and dynamic locked/unlocked vault icons.
-- **Enrollment Mode (3 Reps + `localStorage`):** Locks a custom passphrase, records 3 consecutive repetitions using `performance.now()`, averages inter-key flight times (`averageIntervals()`), and persists the profile under `cadencelock_profile_v1`.
-- **Unlock / Verification Mode:** Compares live typing intervals against the stored profile and grants/denies access dynamically based on the tolerance slider (`±10%` to `±60%`).
-- **Live Visual Cadence Bar:** Renders expected vs. actual beat bars dynamically as you type (`Beat 01` while masked — and during Unlock, beats appear only as you type so neither stored characters nor passphrase length can ever leak upfront; optional `c[i] → c[i+1]` preview during Enrollment when `Show` is toggled), color-coded by match vs. drift.
-- **Strict Input Hygiene:** Blocks `paste`, `drop`, `beforeinput` (`insertFromPaste`/`insertFromDrop`), and `Ctrl/Cmd+V`; filters non-printable modifier keys via `!isPrintableKey(event)` before ignoring held-down printable key repeats (`event.repeat`); handles single/held `Backspace`/`Delete` and `Option/Cmd+Backspace` cleanly via `syncTimestampsToInput()`.
-- **Optional Bonus — Normalized Rhythm Mode vs. Strict Millisecond Mode:** Toggle between absolute millisecond matching and mean-normalized relative rhythm matching (`normalizeIntervals()`).
-- **Optional Bonus — Attempt History Log:** Persists and displays the last 5 unlock attempts with mode, tolerance, similarity score, and `UNLOCKED`/`DENIED` status.
-
-## Screenshots
+- **[▶ Watch Full End-to-End Demo Video (`screenshots/demo.mp4`)](screenshots/demo.mp4)**
 
 ![Vault Entry Splash](screenshots/00-splash.png)
 ![Enrollment Mode](screenshots/01-enroll.png)
@@ -41,6 +33,16 @@ After everything was working, I went back and tested the Unlock screen like an a
 - **Made the Live Visual Cadence Bar completely dynamic & blind until passphrase match:** Even after removing the character counts, I realized the Cadence Bar on the right was still pre-rendering `Beat 01` to `Beat 04` upfront... and since `beats + 1 = password length`, anyone could still figure out the exact length before typing a single key! So I changed `renderCadenceBars()` to render zero rows upfront in Unlock mode and, while typing or after a wrong passphrase, only show your own live actual timing beats (hiding expected bars, expected ms, and `Avg Expected Gap` completely until the submitted passphrase actually matches — so neither length nor saved rhythm can leak).
 - **Locked down `Show` & wiped setup input after enrollment:** Clicking `Show` in Unlock mode only reveals what the user is currently typing in that box — it never reveals the stored passphrase or any letter-pair labels in the Cadence Bar. Right after rep 3 saves the profile, I also wipe the setup input so switching back to Enroll and clicking `Show` can't expose the saved phrase.
 - **No hardcoded default passphrase, Enroll-first flow & full Reset Vault:** Instead of pre-filling a default passphrase (`script wars 2026`) or auto-loading the saved phrase back into the setup box, I made the setup input empty and dynamic by default, made the app always enter on **1. Enroll Vault** cleanly, and ensured **Reset Vault** wipes the profile, setup input, status banner, and Security Audit Log back to a clean slate.
+
+## Features Implemented
+
+- **Vault Entry Splash & Masked Passphrase Inputs:** Full-screen biometric lock gate featuring a sculpted padlock-waveform SVG emblem with a traditional vertical-lift and 3D swivel unlock animation (click anywhere or press `Enter`/`Space`/`Escape` to open the lock and enter), `type="password"` dot-masked inputs (`••••`) with `Show`/`Hide` toggles, and dynamic locked/unlocked vault icons.
+- **Enrollment Mode (3 Reps + `localStorage`):** Locks a custom passphrase, records 3 consecutive repetitions using `performance.now()`, averages inter-key flight times (`averageIntervals()`), and persists the profile under `cadencelock_profile_v1`.
+- **Unlock / Verification Mode:** Compares live typing intervals against the stored profile and grants/denies access dynamically based on the tolerance slider (`±10%` to `±60%`).
+- **Live Visual Cadence Bar:** Renders expected vs. actual beat bars dynamically as you type (`Beat 01` while masked — and during Unlock, beats appear only as you type so neither stored characters nor passphrase length can ever leak upfront; optional `c[i] → c[i+1]` preview during Enrollment when `Show` is toggled), color-coded by match vs. drift.
+- **Strict Input Hygiene:** Blocks `paste`, `drop`, `beforeinput` (`insertFromPaste`/`insertFromDrop`), and `Ctrl/Cmd+V`; filters non-printable modifier keys via `!isPrintableKey(event)` before ignoring held-down printable key repeats (`event.repeat`); handles single/held `Backspace`/`Delete` and `Option/Cmd+Backspace` cleanly via `syncTimestampsToInput()`.
+- **Optional Bonus — Normalized Rhythm Mode vs. Strict Millisecond Mode:** Toggle between absolute millisecond matching and mean-normalized relative rhythm matching (`normalizeIntervals()`).
+- **Optional Bonus — Attempt History Log:** Persists and displays the last 5 unlock attempts with mode, tolerance, similarity score, and `UNLOCKED`/`DENIED` status.
 
 ## README Questions
 
