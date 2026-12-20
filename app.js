@@ -202,17 +202,15 @@
     }
 
     if (event.key === 'Backspace') {
-      // Allow held Backspace and Option/Cmd+Backspace; syncTimestampsToInput reconciles bulk deletes
+      // Allow held Backspace and Option/Cmd+Backspace; selection checked before metaKey
       const selStart = inputEl.selectionStart ?? inputEl.value.length;
       const selEnd = inputEl.selectionEnd ?? inputEl.value.length;
-      if (event.metaKey) {
+      if (selEnd > selStart) {
+        timestamps.splice(selStart, selEnd - selStart);
+      } else if (event.metaKey) {
         timestamps.splice(0, selStart);
-      } else if (!event.altKey) {
-        if (selEnd > selStart) {
-          timestamps.splice(selStart, selEnd - selStart);
-        } else if (selStart > 0 && timestamps.length > 0) {
-          timestamps.splice(Math.min(selStart - 1, timestamps.length - 1), 1);
-        }
+      } else if (!event.altKey && selStart > 0 && timestamps.length > 0) {
+        timestamps.splice(Math.min(selStart - 1, timestamps.length - 1), 1);
       }
       queueMicrotask(onUpdate);
       return;
@@ -278,8 +276,26 @@
   }
 
   function attachStrictInputGuards(inputEl, timestamps, onUpdate) {
+    let pendingWordDeleteEnd = null;
     inputEl.addEventListener('keydown', (e) => handleKeyDown(e, inputEl, timestamps, onUpdate));
-    inputEl.addEventListener('input', () => syncTimestampsToInput(inputEl, timestamps, onUpdate));
+    inputEl.addEventListener('cut', () => {
+      const selStart = inputEl.selectionStart ?? 0;
+      const selEnd = inputEl.selectionEnd ?? 0;
+      if (selEnd > selStart) {
+        timestamps.splice(selStart, selEnd - selStart);
+      }
+      queueMicrotask(onUpdate);
+    });
+    inputEl.addEventListener('input', () => {
+      if (pendingWordDeleteEnd !== null) {
+        const newPos = inputEl.selectionStart ?? inputEl.value.length;
+        if (pendingWordDeleteEnd > newPos) {
+          timestamps.splice(newPos, pendingWordDeleteEnd - newPos);
+        }
+        pendingWordDeleteEnd = null;
+      }
+      syncTimestampsToInput(inputEl, timestamps, onUpdate);
+    });
     inputEl.addEventListener('paste', (e) => {
       e.preventDefault();
       showHygieneWarning('Clipboard paste is disabled — type your passphrase manually.');
@@ -292,6 +308,10 @@
       if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') {
         e.preventDefault();
         showHygieneWarning('Paste/drop blocked — manual typing required for cadence capture.');
+        return;
+      }
+      if (e.inputType === 'deleteWordBackward' || e.inputType === 'deleteSoftLineBackward') {
+        pendingWordDeleteEnd = inputEl.selectionStart ?? inputEl.value.length;
       }
     });
   }
@@ -308,8 +328,24 @@
   }
 
   /* =========================================================================
-     PERSISTENCE (localStorage)
+     CRYPTO HASHING & PERSISTENCE (Native SHA-256 + localStorage)
      ========================================================================= */
+
+  async function hashPassphrase(text) {
+    if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+      const bytes = new TextEncoder().encode(text);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+    }
+    return `fb_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+  }
 
   function loadPersistedState() {
     try {
@@ -317,13 +353,13 @@
       if (rawProfile) {
         const parsed = JSON.parse(rawProfile);
         const validIntervals = Array.isArray(parsed?.meanIntervals) &&
+          parsed.meanIntervals.length >= 3 &&
           parsed.meanIntervals.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0);
         if (
           parsed &&
-          typeof parsed.passphrase === 'string' &&
-          parsed.passphrase.length >= 4 &&
-          validIntervals &&
-          parsed.meanIntervals.length === parsed.passphrase.length - 1
+          typeof parsed.passphraseHash === 'string' &&
+          parsed.passphraseHash.length >= 16 &&
+          validIntervals
         ) {
           state.profile = parsed;
         }
@@ -454,14 +490,14 @@
       `${el.verifyInput.value.length} chars · ${state.verifyTimestamps.length} timestamps synced`;
   }
 
-  function renderCadenceBars(liveActualIntervals = null, revealExpected = null) {
+  function renderCadenceBars(liveActualIntervals = null, revealExpected = null, expectedOverride = null) {
     const isVerify = state.mode === 'verify';
-    const phrase = isVerify
-      ? (state.profile ? state.profile.passphrase : '')
-      : state.targetPhrase;
-    const expected = isVerify
-      ? (state.profile ? state.profile.meanIntervals : [])
-      : (state.enrollReps.length > 0 ? averageIntervals(state.enrollReps) : []);
+    const phrase = isVerify ? '' : state.targetPhrase;
+    const expected = expectedOverride
+      ? expectedOverride
+      : isVerify
+        ? (state.profile ? state.profile.meanIntervals : [])
+        : (state.enrollReps.length > 0 ? averageIntervals(state.enrollReps) : []);
 
     if (!expected.length) {
       el.cadenceBars.innerHTML =
@@ -536,7 +572,13 @@
       const actTrack = document.createElement('div');
       actTrack.className = 'track';
       const actFill = document.createElement('div');
-      const statusClass = !showExpected ? 'pending' : !hasExpected ? 'drift' : beat ? (beat.withinTolerance ? 'match' : 'drift') : 'pending';
+      const statusClass = !showExpected
+        ? (actMs !== null ? 'live' : 'pending')
+        : !hasExpected
+          ? 'drift'
+          : beat
+            ? (beat.withinTolerance ? 'match' : 'drift')
+            : 'pending';
       actFill.className = `bar-fill bar-actual ${statusClass}`;
       actFill.style.width = actMs !== null ? `${Math.min(100, (actMs / maxMs) * 100).toFixed(1)}%` : '0%';
       actTrack.appendChild(actFill);
@@ -649,14 +691,21 @@
     el.toleranceValue.textContent = `±${state.tolerancePct}%`;
     el.thresholdValue.textContent = `${100 - state.tolerancePct}%`;
     if (state.lastAttempt && state.profile) {
+      const expectedVec = state.lastAttempt.isSimulated
+        ? state.lastAttempt.simExpected
+        : state.profile.meanIntervals;
       const result = scoreCadence(
-        state.profile.meanIntervals,
+        expectedVec,
         state.lastAttempt.actualIntervals,
         state.scoringMode,
         state.tolerancePct
       );
       renderVerdict(result, state.lastAttempt.textMatches);
-      renderCadenceBars(state.lastAttempt.actualIntervals, state.lastAttempt.textMatches);
+      renderCadenceBars(
+        state.lastAttempt.actualIntervals,
+        state.lastAttempt.isSimulated ? true : state.lastAttempt.textMatches,
+        state.lastAttempt.isSimulated ? state.lastAttempt.simExpected : null
+      );
     } else {
       renderCadenceBars();
     }
@@ -758,6 +807,14 @@
       renderEnrollProgress();
     }
   });
+  el.phraseSetupInput.addEventListener('paste', (e) => {
+    e.preventDefault();
+    showHygieneWarning('Clipboard paste is disabled — type your passphrase manually.');
+  });
+  el.phraseSetupInput.addEventListener('drop', (e) => {
+    e.preventDefault();
+    showHygieneWarning('Drag-and-drop text is disabled — type your passphrase manually.');
+  });
 
   el.lockPhraseBtn.addEventListener('click', () => {
     if (state.phraseLocked) {
@@ -804,7 +861,7 @@
     renderCadenceBars();
   });
 
-  el.enrollForm.addEventListener('submit', (event) => {
+  el.enrollForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const candidate = el.phraseSetupInput.value.trim();
     if (candidate.length < 4) {
@@ -845,8 +902,9 @@
     }
 
     const meanIntervals = averageIntervals(state.enrollReps);
+    const passphraseHash = await hashPassphrase(state.targetPhrase);
     saveProfile({
-      passphrase: state.targetPhrase,
+      passphraseHash,
       meanIntervals,
       createdAt: new Date().toISOString(),
     });
@@ -878,7 +936,7 @@
     el.verifyInput.focus();
   });
 
-  el.verifyForm.addEventListener('submit', (event) => {
+  el.verifyForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!state.profile) {
       renderVerdict(null, false);
@@ -887,13 +945,14 @@
 
     syncTimestampsToInput(el.verifyInput, state.verifyTimestamps, () => {});
     const typed = el.verifyInput.value;
-    const textMatches = typed === state.profile.passphrase;
     const actualIntervals = getIntervals(state.verifyTimestamps);
+    const typedHash = await hashPassphrase(typed);
+    const textMatches = typedHash === state.profile.passphraseHash;
     const result = textMatches
       ? scoreCadence(state.profile.meanIntervals, actualIntervals, state.scoringMode, state.tolerancePct)
       : { score: 0, passThreshold: 100 - state.tolerancePct, passed: false, beats: [] };
 
-    state.lastAttempt = { actualIntervals, textMatches };
+    state.lastAttempt = { actualIntervals, textMatches, isSimulated: false };
     renderVerdict(result, textMatches);
     renderCadenceBars(actualIntervals, textMatches);
 
@@ -918,18 +977,23 @@
       renderVerdict(null, false);
       return;
     }
-    const fakeIntervals = state.profile.meanIntervals.map((ms, i) =>
-      Number((ms * (i % 2 === 0 ? 1.95 : 0.45)).toFixed(1))
-    );
+    // Uses anonymous synthetic intervals so Simulate Impostor never leaks real passphrase length or timings
+    const simExpected = [132, 108, 154, 118, 146];
+    const simActual = [258, 49, 301, 53, 285];
     const result = scoreCadence(
-      state.profile.meanIntervals,
-      fakeIntervals,
+      simExpected,
+      simActual,
       state.scoringMode,
       state.tolerancePct
     );
-    state.lastAttempt = { actualIntervals: fakeIntervals, textMatches: true };
+    state.lastAttempt = {
+      actualIntervals: simActual,
+      textMatches: true,
+      isSimulated: true,
+      simExpected,
+    };
     renderVerdict(result, true);
-    renderCadenceBars(fakeIntervals);
+    renderCadenceBars(simActual, true, simExpected);
     state.history.unshift({
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       mode: `${state.scoringMode === 'strict' ? 'Strict ms' : 'Normalized'} (Sim)`,
@@ -973,6 +1037,13 @@
     state.lastAttempt = null;
     state.phraseLocked = false;
     state.targetPhrase = '';
+    state.scoringMode = 'strict';
+    state.tolerancePct = 30;
+    el.toleranceSlider.value = '30';
+    el.modeStrictBtn.classList.add('active');
+    el.modeStrictBtn.setAttribute('aria-pressed', 'true');
+    el.modeNormalizedBtn.classList.remove('active');
+    el.modeNormalizedBtn.setAttribute('aria-pressed', 'false');
     el.phraseSetupInput.value = '';
     el.enrollInput.value = '';
     el.verifyInput.value = '';
@@ -990,7 +1061,7 @@
     renderVerifyMeta();
     renderHistory();
     renderVerdict(null, false);
-    renderCadenceBars([]);
+    updateToleranceUI();
     setMode('enroll');
   });
 
@@ -1037,7 +1108,7 @@
     const demoActual = [122, 91, 139, 104, 130, 158, 144, 112, 109, 135, 149, 142, 107, 99, 124];
     const demoScore = scoreCadence(demoExpected, demoActual, 'strict', 30).score;
     state.profile = {
-      passphrase: 'script wars 2026',
+      passphraseHash: 'demo_profile_hash_v1',
       meanIntervals: demoExpected,
       createdAt: new Date().toISOString(),
     };
